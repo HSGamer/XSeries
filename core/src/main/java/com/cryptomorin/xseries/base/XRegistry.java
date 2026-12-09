@@ -424,6 +424,7 @@ public final class XRegistry<XForm extends XBase<XForm, BukkitForm>, BukkitForm>
                 throw new UnsupportedOperationException("Unsupported value for " + registryName + ": " + bukkit);
             XForm xForm = std(bukkit);
             if (xForm == null) throw new IllegalStateException("Unknown " + registryName + ": " + bukkit);
+            mapping = xForm;
         }
 
         return mapping;
