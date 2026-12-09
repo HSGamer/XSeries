@@ -2303,6 +2303,18 @@ public enum XMaterial implements XBase<XMaterial, Material> {
     }
 
     /**
+     * Gets the {@link Material} by its name directly from the server, even if this XMaterial
+     * version doesn't know about it yet (e.g. materials added in newer Minecraft versions).
+     *
+     * @param name the name of the material.
+     * @return the material, or null if the server doesn't have such a material.
+     */
+    @Nullable
+    static Material getBukkitMaterial(@NotNull String name) {
+        return Data.getExactMaterial(format(name));
+    }
+
+    /**
      * Parses the given material as an XMaterial.
      *
      * @throws IllegalArgumentException may be thrown as an unexpected exception.

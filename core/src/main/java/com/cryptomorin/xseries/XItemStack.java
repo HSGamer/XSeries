@@ -610,7 +610,14 @@ public final class XItemStack {
             Objects.requireNonNull(item, "Item not set");
             Objects.requireNonNull(config, "Config not set");
 
-            config.set("material", XMaterial.matchXMaterial(item).name());
+            String material;
+            try {
+                material = XMaterial.matchXMaterial(item).name();
+            } catch (IllegalArgumentException ex) {
+                // Forward compatibility: materials added in newer versions that XMaterial doesn't know about yet.
+                material = item.getType().name();
+            }
+            config.set("material", material);
             if (item.getAmount() > 1) config.set("amount", item.getAmount());
 
             // Pre-1.13: durability encodes potion data, spawn egg type, etc.
@@ -1306,7 +1313,16 @@ public final class XItemStack {
                         break;
                     }
 
-                    XItemFlag.of(flag).ifPresent(itemFlag -> itemFlag.set(meta));
+                    Optional<XItemFlag> itemFlag = XItemFlag.of(flag);
+                    if (itemFlag.isPresent()) {
+                        itemFlag.get().set(meta);
+                    } else {
+                        // Forward compatibility: flags added in newer versions that XItemFlag doesn't know about yet.
+                        try {
+                            meta.addItemFlags(ItemFlag.valueOf(flag));
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
                 }
             } else {
                 String allFlags = config.getString("flags");
@@ -1791,21 +1807,28 @@ public final class XItemStack {
         private void handleMaterial() {
             String materialName = config.getString("material");
             XMaterial material = null;
+            // Forward compatibility: materials added in newer versions that XMaterial doesn't know about yet.
+            Material bukkitMaterial = null;
 
             if (!Strings.isNullOrEmpty(materialName)) {
                 Optional<XMaterial> materialOpt = XMaterial.matchXMaterial(materialName);
-                if (materialOpt.isPresent()) material = materialOpt.get();
-                else {
-                    material = solutionOrThrow(new UnknownMaterialCondition(materialName));
-                }
+                if (materialOpt.isPresent()) {
+                    material = materialOpt.get();
 
-                if (!material.isSupported()) {
-                    material = solutionOrThrow(new UnAcceptableMaterialCondition(material,
-                            UnAcceptableMaterialCondition.Reason.UNSUPPORTED));
-                }
-                if (XTag.INVENTORY_NOT_DISPLAYABLE.isTagged(material)) {
-                    material = solutionOrThrow(new UnAcceptableMaterialCondition(material,
-                            UnAcceptableMaterialCondition.Reason.NOT_DISPLAYABLE));
+                    if (!material.isSupported()) {
+                        material = solutionOrThrow(new UnAcceptableMaterialCondition(material,
+                                UnAcceptableMaterialCondition.Reason.UNSUPPORTED));
+                    }
+                    if (XTag.INVENTORY_NOT_DISPLAYABLE.isTagged(material)) {
+                        material = solutionOrThrow(new UnAcceptableMaterialCondition(material,
+                                UnAcceptableMaterialCondition.Reason.NOT_DISPLAYABLE));
+                    }
+                } else {
+                    bukkitMaterial = XMaterial.getBukkitMaterial(materialName);
+                    if (bukkitMaterial == null || (supports(1, 13) && !bukkitMaterial.isItem())) {
+                        bukkitMaterial = null;
+                        material = solutionOrThrow(new UnknownMaterialCondition(materialName));
+                    }
                 }
             } else {
                 // Shortcut for more compact configs.
@@ -1813,13 +1836,16 @@ public final class XItemStack {
                 if (skull != null) material = XMaterial.PLAYER_HEAD;
             }
 
-            if (material == null && item == null) {
+            if (material == null && bukkitMaterial == null && item == null) {
                 material = solutionOrThrow(new UnsetMaterialCondition());
             }
 
             if (material != null) { // The item already has a material.
                 if (item == null) item = material.parseItem();
                 else material.setType(item);
+            } else if (bukkitMaterial != null) {
+                if (item == null) item = new ItemStack(bukkitMaterial);
+                else item.setType(bukkitMaterial);
             }
 
             this.xmaterial = material;
